@@ -71,7 +71,7 @@ const windows: Platform = {
   isTrusted: () => true,
   checkAccess,
   // Part of Windows since version 1803. A new database tests how it matches text.
-  locales: ['en_US.UTF-8'],
+  locales: ['en-US'], // Windows UCRT locale name; en_US.UTF-8 does not fold Latin-1 on zh-CN Windows (upstream #2911)
   hasLocale: () => true,
   alive(pid) {
     // Processes of other accounts cannot be ours.
