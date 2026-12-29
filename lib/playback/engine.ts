@@ -182,10 +182,38 @@ export class PlaybackEngine {
   }
 
   async jumpToAction(actionIndex: number, options: { autoplay?: boolean } = {}): Promise<boolean> {
-    const actions = this.scenes[0]?.actions ?? [];
     if (!this.canJumpToAction(actionIndex)) return false;
+    return this.repositionToAction(actionIndex, options.autoplay ?? this.mode === 'playing');
+  }
 
-    const autoplay = options.autoplay ?? this.mode === 'playing';
+  /**
+   * Restart the scene from any action — the course timeline's scrub-to-position.
+   *
+   * Unlike {@link jumpToAction} (which only moves between narration lines of a
+   * reconstructable prefix), any action is a valid target: the whiteboard a
+   * seek target expects is rebuilt by silently replaying the whiteboard actions
+   * before it, and everything else in the skipped prefix (speech, video,
+   * discussion, widgets) is simply not run. `live` is refused — a seek never
+   * interrupts an open discussion. With `autoplay` false the scene pauses (or
+   * stays idle) on the target action, ready to play from there.
+   */
+  async seekToAction(actionIndex: number, options: { autoplay?: boolean } = {}): Promise<boolean> {
+    if (this.mode === 'live') return false;
+    const actions = this.scenes[0]?.actions ?? [];
+    if (!Number.isInteger(actionIndex) || actionIndex < 0 || actionIndex >= actions.length) {
+      return false;
+    }
+    return this.repositionToAction(actionIndex, options.autoplay ?? this.mode === 'playing');
+  }
+
+  /**
+   * Tear down whatever is playing/executing and place the cursor on
+   * `actionIndex`, rebuilding the whiteboard prefix silently. Shared by
+   * {@link jumpToAction} and {@link seekToAction}; callers validate the target.
+   */
+  private async repositionToAction(actionIndex: number, autoplay: boolean): Promise<boolean> {
+    const actions = this.scenes[0]?.actions ?? [];
+    const wasPlaying = this.mode === 'playing';
     const generation = this.invalidatePlaybackGeneration();
     this.pendingNavigationSpeechIndex = null;
     this.cancelActivePlaybackWork();
@@ -224,7 +252,7 @@ export class PlaybackEngine {
     if (autoplay) {
       this.setMode('playing');
       this.processNext(generation);
-    } else if (this.mode === 'playing' || this.mode === 'live') {
+    } else if (wasPlaying || this.mode === 'playing' || this.mode === 'live') {
       this.setMode('paused');
     }
 

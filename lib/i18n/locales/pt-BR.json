@@ -916,6 +916,11 @@
     "autoPlay": "Reprodução automática",
     "autoPlayOff": "Parar reprodução automática",
     "speed": "Velocidade",
+    "timeline": {
+      "total": "Total duration",
+      "page": "Page {{n}}",
+      "seek": "Seek"
+    },
     "previousLine": "Previous line",
     "nextLine": "Next line",
     "lineProgress": "Line {{current}} / {{total}}",

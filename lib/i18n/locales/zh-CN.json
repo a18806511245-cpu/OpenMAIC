@@ -916,6 +916,11 @@
     "autoPlay": "自动播放",
     "autoPlayOff": "关闭自动播放",
     "speed": "倍速",
+    "timeline": {
+      "total": "总时长",
+      "page": "第 {{n}} 页",
+      "seek": "播放进度"
+    },
     "previousLine": "Previous line",
     "nextLine": "Next line",
     "lineProgress": "Line {{current}} / {{total}}",

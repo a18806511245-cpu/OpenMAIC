@@ -73,6 +73,13 @@ import {
 } from '@/lib/playback/action-resume';
 import { learnerTurn } from '@/lib/runtime/learner-key';
 import { currentPosition, flushPositions, loadPosition, moveToStep } from '@/lib/playback/position';
+import {
+  buildCourseTimeline,
+  collectSpeechAudioIds,
+  coursePositionMs,
+  resolveSeekTarget,
+} from '@/lib/playback/course-timeline';
+import { ensureAudioDurations, getAudioDurationMs } from '@/lib/audio/audio-durations';
 import { ActionEngine } from '@/lib/action/engine';
 import { createAudioPlayer } from '@/lib/utils/audio-player';
 import { useDiscussionTTS } from '@/lib/hooks/use-discussion-tts';
@@ -472,6 +479,72 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     // Discussion buffer-level pause state (distinct from soft-pause which aborts SSE)
     const [isDiscussionPaused, setIsDiscussionPaused] = useState(false);
 
+    // ── Course timeline: duration + draggable progress bar ──
+    // Real narration lengths arrive asynchronously; bumping this re-lays the clock.
+    const [audioDurationsVersion, setAudioDurationsVersion] = useState(0);
+    // A seek into another page, applied by initializeScene once that page's engine exists.
+    const pendingSeekRef = useRef<{
+      sceneId: string;
+      actionIndex: number | null;
+      autoplay: boolean;
+    } | null>(null);
+
+    const courseTimeline = useMemo(
+      () => buildCourseTimeline(scenes, getAudioDurationMs),
+      // audioDurationsVersion is the invalidation signal for the module-level duration cache.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [scenes, audioDurationsVersion],
+    );
+    const courseTimelineRef = useRef(courseTimeline);
+    courseTimelineRef.current = courseTimeline;
+
+    // Measure each stored narration clip once so the total is the real length,
+    // not the reading-time estimate. Refresh at most a few times a second.
+    useEffect(() => {
+      const ids = collectSpeechAudioIds(scenes);
+      if (ids.length === 0) return;
+      let cancelled = false;
+      let lastRefresh = 0;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const scheduleRefresh = () => {
+        if (cancelled || timer) return;
+        const wait = Math.max(0, 250 - (Date.now() - lastRefresh));
+        timer = setTimeout(() => {
+          timer = null;
+          lastRefresh = Date.now();
+          if (!cancelled) setAudioDurationsVersion((v) => v + 1);
+        }, wait);
+      };
+      void ensureAudioDurations(ids, {
+        onProgress: scheduleRefresh,
+        shouldContinue: () => !cancelled,
+      });
+      return () => {
+        cancelled = true;
+        if (timer) clearTimeout(timer);
+      };
+    }, [scenes]);
+
+    /** Where the lecture currently sits on the course clock (ms). Reads live state, never React state. */
+    const readCoursePositionMs = useCallback((): number => {
+      const timeline = courseTimelineRef.current;
+      if (timeline.totalMs <= 0) return 0;
+      const stageState = useStageStore.getState();
+      const sceneIndex = stageState.scenes.findIndex((s) => s.id === stageState.currentSceneId);
+      if (sceneIndex < 0) return timeline.totalMs;
+      const actionIndex = currentPlaybackActionIndexRef.current ?? 0;
+      const action = stageState.scenes[sceneIndex]?.actions?.[actionIndex];
+      let elapsedInActionMs: number | null = null;
+      if (action?.type === 'speech' && audioPlayerRef.current.hasActiveAudio()) {
+        // While a clip plays (or is paused mid-line) its media time is the time into this action.
+        const mode = engineRef.current?.getMode();
+        if (audioPlayerRef.current.isPlaying() || mode === 'paused') {
+          elapsedInActionMs = audioPlayerRef.current.getCurrentTime();
+        }
+      }
+      return coursePositionMs(timeline, { sceneIndex, actionIndex, elapsedInActionMs });
+    }, []);
+
     /**
      * Resume a soft-paused topic: re-call /chat with existing session messages.
      * The director picks the next agent to continue.
@@ -762,6 +835,11 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     useEffect(() => {
       let cancelled = false;
       const initializeScene = async () => {
+        // A pending timeline seek into another page dies if a different page is
+        // being initialized instead (it was superseded or abandoned).
+        if (pendingSeekRef.current && pendingSeekRef.current.sceneId !== currentScene?.id) {
+          pendingSeekRef.current = null;
+        }
         const previousEngine = engineRef.current;
         engineRef.current = null;
         previousEngine?.stop();
@@ -788,6 +866,14 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
           discussionAbortRef.current.abort();
           discussionAbortRef.current = null;
         }
+
+        // A timeline seek into this page: honored below once the engine exists.
+        // Consumed here so a page without a lecture engine cannot leave it stale.
+        const pendingSeek =
+          pendingSeekRef.current && pendingSeekRef.current.sceneId === currentScene?.id
+            ? pendingSeekRef.current
+            : null;
+        if (pendingSeek) pendingSeekRef.current = null;
 
         const sessionResume =
           currentScene && typeof window !== 'undefined'
@@ -1054,8 +1140,37 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         engineRef.current = engine;
         activeSceneIdRef.current = currentScene.id;
 
-        // Auto-start if triggered by auto-play scene advance
-        if (autoStartRef.current) {
+        if (pendingSeek) {
+          // Timeline seek into this page: land on the chosen action, playing if
+          // the lecture was playing (same session handshake as an auto-start).
+          autoStartRef.current = false;
+          const seekIndex = pendingSeek.actionIndex;
+          if (pendingSeek.autoplay) {
+            (async () => {
+              const chatArea = chatAreaRef.current;
+              if (chatArea) {
+                const sessionId = await chatArea.startLecture(currentScene.id);
+                if (engineRef.current !== engine) {
+                  await chatArea.endSession(sessionId);
+                  return;
+                }
+                lectureSessionIdRef.current = sessionId;
+                lectureActionCounterRef.current = 0;
+              }
+              if (engineRef.current !== engine) return;
+              if (seekIndex === null) engine.start();
+              else void engine.seekToAction(seekIndex, { autoplay: true });
+            })();
+          } else if (seekIndex !== null) {
+            void engine.seekToAction(seekIndex, { autoplay: false }).then((restored) => {
+              if (!restored || engineRef.current !== engine) return;
+              updateCurrentPlaybackActionIndex(seekIndex);
+              const action = currentScene.actions?.[seekIndex];
+              if (action?.type === 'speech') setLectureSpeech(action.text);
+            });
+          }
+        } else if (autoStartRef.current) {
+          // Auto-start if triggered by auto-play scene advance
           autoStartRef.current = false;
           (async () => {
             const chatArea = chatAreaRef.current;
@@ -1229,6 +1344,52 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         return true;
       },
       [currentSceneId, isTopicActive, setCurrentSceneId],
+    );
+
+    /** Jump the lecture to a point chosen on the course timeline. */
+    const handleTimelineSeek = useCallback(
+      async (targetMs: number) => {
+        const deck = useStageStore.getState().scenes;
+        const target = resolveSeekTarget(courseTimelineRef.current, deck, targetMs);
+        if (!target) return;
+        const engine = engineRef.current;
+        const mode = engine?.getMode() ?? 'idle';
+        // A live discussion (or one waiting to resume) owns playback; the bar is inert then.
+        if (isTopicActive || mode === 'live') return;
+        const autoplay = mode === 'playing';
+        setPlaybackCompleted(false);
+
+        if (target.sceneId === currentSceneId) {
+          if (!engine) return;
+          const actionIndex = target.actionIndex ?? 0;
+          const moved = await engine.seekToAction(actionIndex, { autoplay });
+          if (!moved || engineRef.current !== engine) return;
+          updateCurrentPlaybackActionIndex(actionIndex);
+          const action = deck[target.sceneIndex]?.actions?.[actionIndex];
+          if (action?.type === 'speech') setLectureSpeech(action.text);
+          return;
+        }
+
+        // Another page: hand the seek to initializeScene, which runs it once the
+        // page's engine is built (a gated switch abandons the pending seek).
+        pendingSeekRef.current = {
+          sceneId: target.sceneId,
+          actionIndex: target.actionIndex,
+          autoplay,
+        };
+        const switched = await gatedSceneSwitch(target.sceneId);
+        if (!switched && pendingSeekRef.current?.sceneId === target.sceneId) {
+          pendingSeekRef.current = null;
+        }
+      },
+      [currentSceneId, gatedSceneSwitch, isTopicActive, updateCurrentPlaybackActionIndex],
+    );
+
+    const handleTimelineSeekMs = useCallback(
+      (ms: number) => {
+        void handleTimelineSeek(ms);
+      },
+      [handleTimelineSeek],
     );
 
     const handleSlideLink = useCallback(
@@ -2206,6 +2367,21 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                   Boolean(courseEnd) && !lectureSpeech && (playbackCompleted || !firstSpeechText)
                 }
                 courseEndOpen={Boolean(courseEnd) && !isPendingScene}
+                timeline={
+                  courseTimeline.totalMs > 0
+                    ? {
+                        totalMs: courseTimeline.totalMs,
+                        chapters: courseTimeline.chapters,
+                        disabled:
+                          isTopicActive ||
+                          engineMode === 'live' ||
+                          isPendingScene ||
+                          (currentScene?.type !== 'slide' && !currentScene?.actions?.length),
+                        getPositionMs: readCoursePositionMs,
+                        onSeek: handleTimelineSeekMs,
+                      }
+                    : undefined
+                }
                 mode={mode}
                 initialParticipants={participants}
                 playbackView={playbackView}

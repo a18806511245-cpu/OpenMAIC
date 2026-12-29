@@ -33,6 +33,7 @@ import {
 import { cn } from '@/lib/utils';
 import type { AudioIndicatorState } from './audio-indicator';
 import { CanvasToolbar } from '@/components/canvas/canvas-toolbar';
+import { CourseTimeline, type CourseTimelineProps } from '@/components/canvas/course-timeline';
 import type { ChatAreaRef } from '@/components/chat/chat-area';
 import { MobileRoundtable } from './mobile-roundtable';
 import { useAudioRecorder } from '@/lib/hooks/use-audio-recorder';
@@ -143,6 +144,8 @@ interface RoundtableProps {
   readonly nextOpensEnd?: boolean;
   /** The end state is up and there is nothing to say: no empty bubble under it. */
   readonly foldDock?: boolean;
+  /** Course duration bar shown under the toolbar (playback mode, desktop dock). */
+  readonly timeline?: CourseTimelineProps | null;
   /** The end state has the stage: nothing floats over it. */
   readonly courseEndOpen?: boolean;
   readonly elementReferencePill?: {
@@ -226,6 +229,7 @@ export function Roundtable({
   nextOpensEnd,
   foldDock,
   courseEndOpen,
+  timeline,
   elementReferencePill,
   onClearElementReference,
 }: RoundtableProps) {
@@ -1371,6 +1375,18 @@ export function Roundtable({
         >
           {toolbar}
         </div>
+        {/* ── Course timeline — duration + draggable progress, folded away with the dock ── */}
+        {timeline && !dock.collapsed ? (
+          <div
+            data-testid="course-timeline-row"
+            className={cn(
+              'shrink-0 transition-opacity duration-300 border-b border-gray-100/40 dark:border-gray-700/30',
+              isPresenting && !controlsVisible && 'opacity-0 pointer-events-none',
+            )}
+          >
+            <CourseTimeline {...timeline} />
+          </div>
+        ) : null}
         {/* ── Interaction area — three-column layout ── Folded, it stays mounted and
           keeps going, only out of sight and out of reach. */}
         <div

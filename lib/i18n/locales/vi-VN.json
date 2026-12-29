@@ -916,6 +916,11 @@
     "autoPlay": "Tự động phát",
     "autoPlayOff": "Dừng tự động phát",
     "speed": "Tốc độ",
+    "timeline": {
+      "total": "Total duration",
+      "page": "Page {{n}}",
+      "seek": "Seek"
+    },
     "previousLine": "Dòng trước",
     "nextLine": "Dòng sau",
     "lineProgress": "Dòng {{current}} / {{total}}",

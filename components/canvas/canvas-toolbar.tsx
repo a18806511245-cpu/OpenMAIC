@@ -177,7 +177,10 @@ export function CanvasToolbar({
             <LayoutList className="w-3.5 h-3.5" />
           </button>
         )}
-        <span className="text-[11px] text-gray-400 dark:text-gray-500 tabular-nums select-none font-medium">
+        <span
+          data-testid="page-indicator"
+          className="text-[11px] text-gray-400 dark:text-gray-500 tabular-nums select-none font-medium"
+        >
           {currentSceneIndex + 1}
           <span className="opacity-35 mx-px">/</span>
           {scenesCount}
