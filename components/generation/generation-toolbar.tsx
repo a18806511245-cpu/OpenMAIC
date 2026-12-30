@@ -3,6 +3,7 @@
 import { useState, useRef, useMemo } from 'react';
 import {
   AlertCircle,
+  BookOpen,
   Bot,
   Check,
   FileAudio,
@@ -60,6 +61,7 @@ import {
   type CourseMaterialMessage,
 } from '@/lib/generation-run-client/use-course-materials';
 import { ModelPicker } from '@/components/settings/model-picker';
+import { TextbookPicker } from '@/components/generation/textbook-picker';
 import { getProvider } from '@/lib/ai/providers';
 import type { ProviderId } from '@/lib/types/provider';
 import { useLLMPickerGroups } from '@/components/settings/use-llm-picker-groups';
@@ -123,6 +125,7 @@ export function GenerationToolbar({
   const { t, locale } = useI18n();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [textbookOpen, setTextbookOpen] = useState(false);
 
   // The workspace's model settings (the server's view): the llm root is the
   // course model, the document slot the extractor.
@@ -377,6 +380,24 @@ export function GenerationToolbar({
             </p>
           </div>
 
+          <button
+            type="button"
+            data-testid="textbook-picker-button"
+            disabled={materialsLocked}
+            onClick={() => {
+              if (!materialsLocked) setTextbookOpen(true);
+            }}
+            className={cn(
+              'flex w-full items-center justify-center gap-1.5 rounded-lg border border-violet-200/70 bg-violet-50/50 px-3 py-2 text-xs font-medium text-violet-700 transition-colors dark:border-violet-700/50 dark:bg-violet-950/20 dark:text-violet-300',
+              materialsLocked
+                ? 'cursor-not-allowed opacity-50'
+                : 'cursor-pointer hover:bg-violet-100 dark:hover:bg-violet-950/40',
+            )}
+          >
+            <BookOpen className="size-3.5" />
+            {t('textbooks.open')}
+          </button>
+
           {materialNotice && (
             <p
               role="status"
@@ -424,8 +445,20 @@ export function GenerationToolbar({
       </div>
     </>
   );
+  const textbookDialog = (
+    <TextbookPicker
+      open={textbookOpen}
+      onOpenChange={setTextbookOpen}
+      onPick={(file) => handleFilesSelect([file])}
+    />
+  );
   if (materialView === 'panel') {
-    return <div data-testid="course-material-panel-content">{materialContent}</div>;
+    return (
+      <div data-testid="course-material-panel-content">
+        {materialContent}
+        {textbookDialog}
+      </div>
+    );
   }
 
   return (
@@ -511,6 +544,8 @@ export function GenerationToolbar({
           </PopoverContent>
         </Popover>
       )}
+
+      {textbookDialog}
     </div>
   );
 }
