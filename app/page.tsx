@@ -19,12 +19,18 @@
  */
 import { isWorkbenchEntryEnabled } from '@/lib/workbench/entry-gate';
 import { WorkspaceEntry } from '@/components/workbench/WorkspaceEntry';
+import { MAX_CLASSROOM_MATERIAL_TOTAL_BYTES } from '@/lib/server/classroom-materials';
 import { MATERIAL_DOCUMENT_UPLOAD_LIMIT } from '@/lib/server/materials/upload-limits';
 import { ClassicHomePage } from './classic-home';
 
 export default function Page() {
   if (!isWorkbenchEntryEnabled())
-    return <ClassicHomePage maxDocumentBytes={MATERIAL_DOCUMENT_UPLOAD_LIMIT} />;
+    return (
+      <ClassicHomePage
+        maxDocumentBytes={MATERIAL_DOCUMENT_UPLOAD_LIMIT}
+        maxBundleBytes={MAX_CLASSROOM_MATERIAL_TOTAL_BYTES}
+      />
+    );
 
   return <WorkspaceEntry />;
 }

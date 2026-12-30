@@ -149,7 +149,13 @@ const initialFormState: FormState = {
 };
 
 /** The Classic home rendered at `/` when the workbench entry is off. */
-export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number }) {
+export function ClassicHomePage({
+  maxDocumentBytes,
+  maxBundleBytes,
+}: {
+  maxDocumentBytes: number;
+  maxBundleBytes?: number;
+}) {
   const { t, locale } = useI18n();
   const { theme, setTheme } = useTheme();
   const router = useRouter();
@@ -697,6 +703,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
   const generationToolbar = (
     <GenerationToolbar
       maxDocumentBytes={maxDocumentBytes}
+      maxBundleBytes={maxBundleBytes}
       materialView={mobile ? (mobileMaterialsOpen ? 'panel' : 'entry') : 'popover'}
       onMaterialOpen={mobile ? openMobileMaterials : undefined}
       courseMaterials={courseMaterials.materials}

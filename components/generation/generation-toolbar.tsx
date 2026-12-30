@@ -80,6 +80,8 @@ export {
 export interface GenerationToolbarProps {
   /** Effective document/image upload cap supplied by the server-rendered home page. */
   maxDocumentBytes: number;
+  /** Effective total cap of one course's materials; defaults to the classic bundle cap. */
+  maxBundleBytes?: number;
   /** Desktop popover, phone navigation entry, or the shared material body. */
   materialView?: 'popover' | 'entry' | 'panel';
   onMaterialOpen?: () => void;
@@ -110,6 +112,7 @@ export interface GenerationToolbarProps {
 // ─── Component ───────────────────────────────────────────────
 export function GenerationToolbar({
   maxDocumentBytes,
+  maxBundleBytes = MAX_DOCUMENT_BUNDLE_TOTAL_SIZE_BYTES,
   materialView = 'popover',
   onMaterialOpen,
   courseMaterials,
@@ -375,7 +378,7 @@ export function GenerationToolbar({
             <p className="text-[10px] text-muted-foreground/70 text-center">
               {t('upload.courseMaterialBundleLimit', {
                 count: MAX_DOCUMENT_BUNDLE_FILES,
-                size: formatBytes(MAX_DOCUMENT_BUNDLE_TOTAL_SIZE_BYTES, locale),
+                size: formatBytes(maxBundleBytes, locale),
               })}
             </p>
           </div>

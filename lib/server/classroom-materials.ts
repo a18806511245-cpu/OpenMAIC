@@ -23,12 +23,31 @@ import { getServerPersistenceProvider } from '@/lib/persistence/server-provider'
 import { resolveExtractableMimeTypes } from '@/lib/server/material-extraction/availability';
 
 /**
+ * The byte total one classroom's materials may reach: `MATERIALS_MAX_TOTAL_BYTES_PER_CLASSROOM`,
+ * else the classic bundle cap. Raised alongside the per-file upload limits when
+ * large textbooks (up to ~356 MiB) are to be attached.
+ */
+function totalBytesFromEnv(fallback: number): number {
+  const raw = process.env.MATERIALS_MAX_TOTAL_BYTES_PER_CLASSROOM?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error(
+      `MATERIALS_MAX_TOTAL_BYTES_PER_CLASSROOM must be a positive integer, got ${JSON.stringify(raw)}`,
+    );
+  }
+  return value;
+}
+
+/**
  * At most as many materials, and at most as many bytes in total, as classic
  * browser generation accepts course documents for one classroom: the combined
  * text shares one prompt budget.
  */
 export const MAX_CLASSROOM_MATERIALS = MAX_DOCUMENT_BUNDLE_FILES;
-export const MAX_CLASSROOM_MATERIAL_TOTAL_BYTES = MAX_DOCUMENT_BUNDLE_TOTAL_SIZE_BYTES;
+export const MAX_CLASSROOM_MATERIAL_TOTAL_BYTES = totalBytesFromEnv(
+  MAX_DOCUMENT_BUNDLE_TOTAL_SIZE_BYTES,
+);
 
 /** A `materialIds` selection that cannot be generated from; the message is caller-facing. */
 export class ClassroomMaterialsRejectedError extends Error {

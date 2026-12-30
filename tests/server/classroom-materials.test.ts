@@ -95,4 +95,16 @@ describe('resolveClassroomMaterials', () => {
       /byte total for one classroom/,
     );
   });
+
+  it('reads the classroom total cap from MATERIALS_MAX_TOTAL_BYTES_PER_CLASSROOM', async () => {
+    vi.stubEnv('MATERIALS_MAX_TOTAL_BYTES_PER_CLASSROOM', String(500 * 1024 * 1024));
+    vi.resetModules();
+    try {
+      const fresh = await import('@/lib/server/classroom-materials');
+      expect(fresh.MAX_CLASSROOM_MATERIAL_TOTAL_BYTES).toBe(500 * 1024 * 1024);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
 });

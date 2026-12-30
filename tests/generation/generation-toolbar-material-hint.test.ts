@@ -97,6 +97,11 @@ describe('the course-material dropzone hint', () => {
     },
   );
 
+  it('shows the course total cap the server set', () => {
+    const markup = render('unpdf', { maxBundleBytes: 500 * 1024 * 1024 });
+    expect(markup).toContain('Up to 5 files per course, 500 MB total');
+  });
+
   it('does not describe the document cap as the limit for audio and video', () => {
     const markup = render('alidocmind', { maxDocumentBytes: 1024 * 1024 });
     expect(markup).toContain('MP3');

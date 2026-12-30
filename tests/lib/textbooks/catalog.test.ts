@@ -7,6 +7,7 @@ import {
   isValidBookPath,
   listTextbookListings,
   parseTextbookCatalog,
+  textbookReleaseUrl,
   textbookState,
   type TextbookCatalog,
 } from '@/lib/textbooks/catalog';
@@ -73,19 +74,29 @@ describe('parseTextbookCatalog', () => {
       grade: 7,
       pages: 202,
       parts: [],
+      downloadUrl: null,
+      releaseAsset: null,
     });
   });
 
-  it('keeps the parts of a split volume', () => {
+  it('keeps the parts and the release file of a split volume', () => {
     const path = '初中/数学/北京版/数学七年级下册·北京版.pdf';
+    const releaseUrl =
+      'https://github.com/NBrangerF/China-Textbook-New/releases/download/big-files/junior-math-bj-g7-2.pdf';
     const catalog = catalogOf([
       row({
         path,
         parts: [`${path}.part1`, `${path}.part2`],
+        download_url: releaseUrl,
+        release_asset: 'junior-math-bj-g7-2.pdf',
         bytes: 177 * MB,
       }),
     ]);
-    expect(catalog.books[0].parts).toEqual([`${path}.part1`, `${path}.part2`]);
+    expect(catalog.books[0]).toMatchObject({
+      parts: [`${path}.part1`, `${path}.part2`],
+      downloadUrl: releaseUrl,
+      releaseAsset: 'junior-math-bj-g7-2.pdf',
+    });
   });
 
   it('tolerates a missing or malformed payload', () => {
@@ -94,12 +105,41 @@ describe('parseTextbookCatalog', () => {
   });
 });
 
+describe('textbookReleaseUrl', () => {
+  it('accepts a GitHub release download URL', () => {
+    expect(
+      textbookReleaseUrl({
+        downloadUrl:
+          'https://github.com/NBrangerF/China-Textbook-New/releases/download/big-files/junior-science-zj-g7-1.pdf',
+      }),
+    ).toBe(
+      'https://github.com/NBrangerF/China-Textbook-New/releases/download/big-files/junior-science-zj-g7-1.pdf',
+    );
+  });
+
+  it.each([
+    null,
+    '',
+    'http://github.com/NBrangerF/China-Textbook-New/releases/download/big-files/a.pdf',
+    'https://example.test/NBrangerF/China-Textbook-New/releases/download/big-files/a.pdf',
+    'https://github.com/NBrangerF/China-Textbook-New/releases/download/big-files/',
+    'https://github.com/NBrangerF/China-Textbook-New/releases/download/big-files/a b.pdf',
+  ])('rejects %j', (downloadUrl) => {
+    expect(textbookReleaseUrl({ downloadUrl })).toBeNull();
+  });
+});
+
 describe('textbookState', () => {
-  const book = (over: Partial<{ bytes: number; parts: string[] }> = {}) => ({
+  const book = (
+    over: Partial<{ bytes: number; parts: string[]; downloadUrl: string | null }> = {},
+  ) => ({
     bytes: 19 * MB,
     parts: [],
+    downloadUrl: null,
     ...over,
   });
+  const releaseUrl =
+    'https://github.com/NBrangerF/China-Textbook-New/releases/download/big-files/junior-science-zj-g7-1.pdf';
 
   it('is ready when the file is on disk and fits the limit', () => {
     expect(textbookState(book(), { local: true, maxBytes: 50 * MB })).toBe('ready');
@@ -115,9 +155,24 @@ describe('textbookState', () => {
     );
   });
 
-  it('is parts when the volume is stored in pieces', () => {
+  it('is remote for a split volume with a release file, once the limit allows it', () => {
+    const split = book({ bytes: 177 * MB, parts: ['a.pdf.part1'], downloadUrl: releaseUrl });
+    expect(textbookState(split, { local: false, maxBytes: 400 * MB })).toBe('remote');
+    expect(textbookState(split, { local: true, maxBytes: 400 * MB })).toBe('ready');
+  });
+
+  it('is too large for a split volume over the upload limit', () => {
     expect(
-      textbookState(book({ bytes: 177 * MB, parts: ['a.pdf.part1'] }), {
+      textbookState(book({ bytes: 177 * MB, parts: ['a.pdf.part1'], downloadUrl: releaseUrl }), {
+        local: false,
+        maxBytes: 50 * MB,
+      }),
+    ).toBe('too_large');
+  });
+
+  it('is parts when the volume is stored in pieces with no whole-file download', () => {
+    expect(
+      textbookState(book({ bytes: 30 * MB, parts: ['a.pdf.part1'] }), {
         local: false,
         maxBytes: 50 * MB,
       }),

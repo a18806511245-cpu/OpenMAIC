@@ -46,6 +46,9 @@ export interface TextbookCatalogBook {
   kebiaoUrl: string | null;
   /** Set when the PDF is stored in pieces instead of one file (volumes over 95 MB). */
   parts: string[];
+  /** GitHub release download of the whole PDF for a split volume, when the catalog lists one. */
+  downloadUrl: string | null;
+  releaseAsset: string | null;
 }
 
 export interface TextbookCatalog {
@@ -56,9 +59,10 @@ export interface TextbookCatalog {
 /**
  * What the picker needs to know about a book:
  * - `ready`: the PDF is on disk and fits the material upload limit;
- * - `remote`: not on disk yet, can be downloaded from GitHub on demand;
+ * - `remote`: not on disk yet, can be downloaded from GitHub on demand
+ *   (a split volume through its release file or by joining its parts);
  * - `too_large`: over the material upload limit — cannot be attached;
- * - `parts`: stored in pieces, not handled here — cannot be attached.
+ * - `parts`: stored in pieces with no whole-file download listed — cannot be fetched.
  */
 export type TextbookState = 'ready' | 'remote' | 'too_large' | 'parts';
 
@@ -151,18 +155,32 @@ export function parseTextbookCatalog(raw: unknown): TextbookCatalog {
       platformUrl: asString(r.platform_url),
       kebiaoUrl: asString(r.kebiao_url),
       parts,
+      downloadUrl: asString(r.download_url),
+      releaseAsset: asString(r.release_asset),
     });
   }
   return { snapshotDate, books };
 }
 
+/**
+ * The whole PDF of a split volume on the library's GitHub releases, if the
+ * catalog names one; only GitHub release URLs are accepted.
+ */
+export function textbookReleaseUrl(book: Pick<TextbookCatalogBook, 'downloadUrl'>): string | null {
+  const url = book.downloadUrl?.trim();
+  if (!url) return null;
+  return /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/releases\/download\/[^/\s]+\/[^/\s]+$/.test(url)
+    ? url
+    : null;
+}
+
 /** Reads the state of a book from what is on disk and the upload limit. */
 export function textbookState(
-  book: Pick<TextbookCatalogBook, 'bytes' | 'parts'>,
+  book: Pick<TextbookCatalogBook, 'bytes' | 'parts' | 'downloadUrl'>,
   { local, maxBytes }: { local: boolean; maxBytes: number },
 ): TextbookState {
-  if (book.parts.length > 0) return 'parts';
   if (book.bytes > maxBytes) return 'too_large';
+  if (book.parts.length > 0 && !textbookReleaseUrl(book)) return 'parts';
   return local ? 'ready' : 'remote';
 }
 
